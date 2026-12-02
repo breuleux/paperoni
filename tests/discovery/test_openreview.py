@@ -1,11 +1,92 @@
 import pytest
+from openreview.api import Note
 
 from paperoni.discovery import openreview
-from paperoni.discovery.openreview import OpenReview, OpenReviewDispatch
+from paperoni.discovery.openreview import (
+    OpenReview,
+    OpenReviewDispatch,
+    is_excluded_venue,
+)
 from paperoni.model import Paper
 from paperoni.model.focus import Focus, Focuses
 
 from ..utils import eq, iter_links_ids, iter_releases, sort_title
+
+
+class OfflineOpenReview(OpenReview):
+    """OpenReview discoverer that does not log in, for tests of the pure logic."""
+
+    def __post_init__(self):
+        pass
+
+
+def make_note(content, invitations=None, pdate=1798675200000):
+    """A note as returned by the OpenReview API v2 (2026-12-31 for pdate)."""
+    return Note(
+        id="MpFOy1e0k0",
+        invitations=invitations or [],
+        content=content,
+        pdate=pdate,
+        details={"replies": []},
+    )
+
+
+@pytest.mark.parametrize(
+    ["venueid", "excluded"],
+    [
+        ("OpenReview.net/Public_Article", True),
+        ("OpenReview.net/Public_Article/DBLP.org", True),
+        ("OpenReview.net/Archive", True),
+        ("dblp.org/Conf/NeurIPS/2024", True),
+        ("DBLP.org", True),
+        ("NeurIPS.cc/2024/Conference", False),
+        ("TMLR", False),
+        ("OpenReview.net/Anonymous_Preprint", False),
+        (None, False),
+        ("", False),
+    ],
+)
+def test_is_excluded_venue(venueid, excluded):
+    assert is_excluded_venue(venueid) == excluded
+
+
+def test_mirrored_notes_are_skipped():
+    """Notes mirrored from DBLP/ORCID/Crossref are not OpenReview publications."""
+    discoverer = OfflineOpenReview(api_version=2)
+    note = make_note(
+        invitations=["OpenReview.net/Public_Article/DBLP.org/-/Record"],
+        content={
+            "title": {"value": "SelvaMask: Segmenting Trees in Tropical Forests"},
+            "venue": {"value": "CoRR 2026"},
+            "venueid": {"value": "OpenReview.net/Public_Article"},
+            "authors": {"value": [{"fullname": "Simon-Olivier Duguay", "username": ""}]},
+            "authorids": {"value": [""]},
+        },
+    )
+
+    assert discoverer.get_venue_id(note) is None
+    assert discoverer._process_note(note) is None
+
+
+def test_venue_notes_are_kept():
+    discoverer = OfflineOpenReview(api_version=2)
+    note = make_note(
+        invitations=["NeurIPS.cc/2024/Conference/-/Submission"],
+        content={
+            "title": {"value": "Improved off-policy training of diffusion samplers"},
+            "venue": {"value": "NeurIPS 2024"},
+            "venueid": {"value": "NeurIPS.cc/2024/Conference"},
+            "authors": {
+                "value": [{"fullname": "Yoshua Bengio", "username": "~Yoshua_Bengio1"}]
+            },
+            "authorids": {"value": ["~Yoshua_Bengio1"]},
+        },
+    )
+
+    paper = discoverer._process_note(note)
+
+    assert paper is not None
+    assert paper.releases[0].venue.name == "NeurIPS.cc/2024/Conference"
 
 
 @pytest.mark.parametrize(

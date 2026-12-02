@@ -150,6 +150,24 @@ def set_env(env: dict = None):
         os.environ.update(stored)
 
 
+# Notes under these venue IDs are not OpenReview publications: OpenReview
+# mirrors records from other sources (DBLP, ORCID, Crossref) as public articles
+# and hosts an archive of non-venue submissions. Their venue and date come from
+# the mirrored source and are often meaningless (e.g. an arXiv preprint filed as
+# "CoRR 2026" dated 2026-12-31), and those papers are found through their real
+# sources anyway, so we skip them.
+EXCLUDED_VENUE_IDS = (
+    "dblp.org",
+    "openreview.net/archive",
+    "openreview.net/public_article",
+)
+
+
+def is_excluded_venue(venueid: str) -> bool:
+    """Whether notes published under this venue ID should be ignored."""
+    return bool(venueid) and venueid.lower().startswith(EXCLUDED_VENUE_IDS)
+
+
 def venue_to_series(venueid):
     return re.sub(pattern=r"/[0-4]{4}", string=venueid, repl="")
 
@@ -267,7 +285,7 @@ class OpenReview(Discoverer):
         vid = self.get_content_field(note, "venueid")
         if not vid:
             vid = get_invitation(note).split("/-/")[0]
-        if not vid or vid.startswith("dblp.org") or vid == "OpenReview.net/Archive":
+        if not vid or is_excluded_venue(vid):
             return None
         return vid
 
