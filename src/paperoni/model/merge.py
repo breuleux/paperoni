@@ -6,7 +6,7 @@ from ovld import Dataclass, call_next, ovld, recurse
 from serieux.features.comment import CommentProxy
 
 from ..utils import associate, plainify
-from .classes import Institution, Paper, PaperAuthor
+from .classes import Author, Institution, Paper, PaperAuthor
 
 
 @dataclass
@@ -133,6 +133,34 @@ def merge(
 @ovld
 def merge(x: list, y: list, qx: Number, qy: Number, et: type[object]):
     return x + [a for a in y if a not in x]
+
+
+def _may_need_preservation(lst):
+    # User-contributed emails (eg. from claims) are unknown to scrapers and
+    # refiners, so a wholesale quality take of an author list would revert
+    # them (eg. the PDF refiner provides authors at quality 100). When either
+    # side has authors with emails, keep the qualities within the gate's range
+    # so that the merge happens piecewise, where a missing value never
+    # overwrites an existing one.
+    for pa in lst:
+        if isinstance(pa, CommentProxy):
+            pa = pa._obj
+        if not isinstance(pa, PaperAuthor):
+            continue
+        author = pa.author
+        if isinstance(author, CommentProxy):
+            author = author._obj
+        if isinstance(author, Author) and author.email is not None:
+            return True
+    return False
+
+
+@ovld(priority=2)
+def merge(x: list, y: list, qx: Number, qy: Number):
+    if _may_need_preservation(x) or _may_need_preservation(y):
+        qx = min(max(qx, -9.0), 9.0)
+        qy = min(max(qy, -9.0), 9.0)
+    return call_next(x, y, qx, qy)
 
 
 @ovld(priority=1)

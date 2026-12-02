@@ -140,6 +140,74 @@ def test_merge_author_lists_override():
     assert merge(qual(l1, 10), qual(l2, 100)) == l2
 
 
+def test_merge_email_not_reverted_by_high_quality():
+    # Regression test: a user claims a paper, then a refiner (eg. the PDF
+    # refiner, which provides authors at quality 100) re-gathers the authors
+    # without knowing about the claim. The claimed email must not be reverted.
+    claimed = PaperAuthor(
+        display_name="John Smith",
+        author=Author(name="John Smith", email="john@mila.quebec"),
+    )
+    refined = qual(
+        [
+            PaperAuthor(
+                display_name="Jonathan Smith",
+                author=Author(name="Jonathan Smith"),
+                affiliations=[Institution(name="Mila")],
+            )
+        ],
+        100,
+    )
+
+    merged = merge([claimed], refined)
+
+    assert len(merged) == 1
+    assert merged[0].display_name == "Jonathan Smith"  # higher quality wins
+    assert merged[0].author.email == "john@mila.quebec"  # email survives
+    assert merged[0].affiliations == [Institution(name="Mila")]
+
+
+def test_merge_email_survives_rerun_wholesale():
+    # Regression test: a paper flagged for rerun has its authors at quality
+    # -10; the freshly scraped authors (quality 0) win on names, but a
+    # user-contributed email must still survive.
+    claimed = qual(
+        [
+            PaperAuthor(
+                display_name="John Smith",
+                author=Author(name="J Smith", email="john@mila.quebec"),
+            )
+        ],
+        -10,
+    )
+    scraped = [
+        PaperAuthor(display_name="John Smith", author=Author(name="John Smith"))
+    ]
+
+    merged = merge(claimed, scraped)
+
+    assert len(merged) == 1
+    assert merged[0].author.name == "John Smith"
+    assert merged[0].author.email == "john@mila.quebec"
+
+
+def test_merge_email_higher_quality_wins():
+    p1 = qual(
+        PaperAuthor(
+            display_name="John", author=Author(name="John", email="old@mila.quebec")
+        ),
+        2,
+    )
+    p2 = qual(
+        PaperAuthor(
+            display_name="John", author=Author(name="John", email="new@mila.quebec")
+        ),
+        5,
+    )
+    assert merge([p1], [p2])[0].author.email == "new@mila.quebec"
+    assert merge([p2], [p1])[0].author.email == "new@mila.quebec"
+
+
 def test_merge_author_lists_similarity():
     p1 = PaperAuthor(
         display_name="J. Smith",
