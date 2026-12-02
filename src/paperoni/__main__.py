@@ -430,7 +430,7 @@ class Work:
                         score=work.focuses.score(col_paper),
                     )
                     if sf:
-                        qual_col_paper = qual(col_paper, -1)
+                        qual_col_paper = qual(qual_col_paper, -1)
                     working_set = PaperWorkingSet.make(qual_col_paper)
                     working_set.add(paper)
                     scored = Scored(work.focuses.score(working_set.current), working_set)
